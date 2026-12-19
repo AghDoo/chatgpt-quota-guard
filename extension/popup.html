@@ -8,10 +8,17 @@
   h1{font-size:21px;margin:14px 0 4px}
   p{color:#506563;margin:0 0 16px}
   button{border:0;border-radius:10px;background:#006b57;color:white;cursor:pointer;padding:10px;width:100%;font:inherit}
+  #capture{margin-top:8px;background:#edf4f2;color:#006b57}
+  pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
 </style>
 <header>QUOTA GUARD</header>
 <h1>此頁面尚未啟用</h1>
 <p>請開啟 chatgpt.com，安裝後請重新整理對話頁面。</p>
 <button hidden>重設此對話的選擇</button>
+<section hidden>
+  <button id="capture">診斷模型選單</button>
+  <small>點上方診斷後，請在 20 秒內點一下網頁的模型按鈕。若找到「即時」會嘗試切換。再開啟此面板查看結果。</small>
+  <pre></pre>
+</section>
 <script src="popup.js"></script>
 </html>

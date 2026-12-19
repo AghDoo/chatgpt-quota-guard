@@ -34,7 +34,7 @@ test('installed MV3 guard', async t => {
     args: ['--disable-extensions-except='+dir, '--load-extension='+dir]
   });
   t.after(() => context.close());
-  await context.route('**/*', route => route.fulfill({contentType:'text/html', body:fixture}));
+  await context.route('**/*', route => route.fulfill({contentType:'text/html; charset=utf-8', body:fixture}));
   const page = await context.newPage();
   page.setDefaultTimeout(3000);
   const errors = [];
@@ -100,4 +100,211 @@ test('installed MV3 guard', async t => {
   });
   await expectModel('Instant');
   assert.deepEqual(errors, []);
+});
+
+test('composer picker, detached menu and generic header', async t => {
+  const dir = path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension');
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: ['--disable-extensions-except='+dir, '--load-extension='+dir]
+  });
+  t.after(() => context.close());
+  const html = `
+    <button hidden data-testid="model-switcher-dropdown-button">Instant</button>
+    <button id="picker" class="__composer-pill" aria-haspopup="menu" aria-expanded="false">Thinking</button>
+    <div hidden id="menu" role="menu" data-testid="composer-intelligence-picker-content">
+      <div role="menuitemradio" aria-checked="false">Instant</div>
+      <div role="menuitemradio" aria-checked="true">Thinking</div>
+      <div role="menuitemradio">Pro</div>
+    </div>
+    <div role="menu"><button id="unrelated" role="menuitem">Pro</button></div>
+    <script>
+      picker.onclick = () => {
+        menu.hidden = !menu.hidden;
+        picker.setAttribute('aria-expanded', !menu.hidden);
+      };
+      menu.onclick = e => {
+        for (const el of menu.children) el.setAttribute('aria-checked', el === e.target);
+        picker.textContent = e.target.innerText;
+        picker.click();
+      };
+      unrelated.onclick = () => unrelated.textContent = 'ok';
+    </script>`;
+  await context.route('**/*', route => route.fulfill({contentType:'text/html; charset=utf-8',body:html}));
+  const page = await context.newPage();
+  page.setDefaultTimeout(3000);
+  await page.goto('https://chatgpt.com/');
+  const picker = page.locator('#picker');
+  await picker.filter({hasText:'Instant'}).waitFor();
+  await page.locator('#unrelated').click();
+  assert.equal(await page.locator('#unrelated').innerText(), 'ok');
+  await picker.click();
+  await page.getByRole('menuitemradio',{name:'Pro'}).click();
+  await page.locator('dialog').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('dialog').waitFor({state:'detached'});
+  await page.evaluate(() => {
+    picker.className = '';
+    picker.dataset.testid = 'model-switcher-dropdown-button';
+    picker.textContent = 'ChatGPT';
+    menu.children[0].setAttribute('aria-checked','false');
+    menu.children[1].setAttribute('aria-checked','true');
+  });
+  await picker.filter({hasText:'Instant'}).waitFor();
+  await page.evaluate(() => {
+    picker.removeAttribute('data-testid');
+    menu.removeAttribute('data-testid');
+    picker.click();
+  });
+  await page.getByRole('menuitemradio',{name:'Thinking'}).click();
+  await page.locator('dialog').waitFor();
+  assert.equal(await picker.innerText(), 'Instant');
+});
+
+test('Traditional Chinese home picker and return to new chat', async t => {
+  const dir = path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension');
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: ['--disable-extensions-except='+dir, '--load-extension='+dir]
+  });
+  t.after(() => context.close());
+  const html = `
+    <nav><button aria-haspopup="menu" onclick="this.remove()">Pro</button></nav>
+    <main><form><div id="prompt-textarea" contenteditable></div>
+    <div role="button" aria-haspopup="menu" aria-expanded="false" id="control">思考</div>
+    </form></main>
+    <div role="menu" id="choices" hidden>
+      <div role="menuitem"><span>即時</span><div>快速回覆</div></div>
+      <div role="menuitem"><span>思考</span></div>
+    </div>
+    <script>
+      control.onclick = () => {
+        choices.hidden = !choices.hidden;
+        control.setAttribute('aria-expanded', !choices.hidden);
+      };
+      choices.onclick = e => {
+        control.textContent = e.target.closest('[role=menuitem]').firstElementChild.textContent;
+        control.click();
+      };
+    </script>`;
+  await context.route('**/*', route => route.fulfill({contentType:'text/html; charset=utf-8',body:html}));
+  const page = await context.newPage();
+  page.setDefaultTimeout(2500);
+  await page.goto('https://chatgpt.com/');
+  const control = page.locator('#control');
+  const instant = control.filter({hasText:'即時'});
+  await instant.waitFor();
+  await control.click();
+  await page.locator('#choices span').last().click();
+  await page.locator('dialog').waitFor();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await control.filter({hasText:'思考'}).waitFor();
+  await page.evaluate(() => {
+    history.pushState({}, '', '/c/example');
+    control.textContent = '即時';
+  });
+  await page.evaluate(() => {
+    history.pushState({}, '', '/');
+    control.textContent = 'ChatGPT';
+    control.setAttribute('aria-label', '模型選單');
+  });
+  await instant.waitFor();
+  assert.equal(await page.locator('nav button').count(), 1);
+});
+
+test('manual picker diagnostic excludes unrelated content and remembers a linked control', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(3000);
+  await page.route('**/*', route => route.fulfill({contentType:'text/html; charset=utf-8', body:`
+    <article>PRIVATE CHAT</article>
+    <button type="button" aria-controls="rows" aria-expanded="false" id="unknown">PRIVATE LABEL</button>
+    <div id="rows" hidden role="menu">
+      <button role="menuitem">即時</button><button role="menuitem">思考</button>
+    </div>
+    <script>
+      unknown.onclick = () => {
+        rows.hidden = !rows.hidden;
+        unknown.setAttribute('aria-expanded',!rows.hidden);
+      };
+      rows.onclick = e => { unknown.innerText = e.target.innerText; unknown.click(); };
+      window.chrome ??= {}; window.chrome.runtime = {onMessage:{addListener(fn){window.send = msg => new Promise(resolve => fn(msg,{},resolve))}}};
+    </script>`}));
+  await page.goto('https://chatgpt.com/');
+  await page.addScriptTag({path:path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension','guard.js')});
+  assert.equal((await page.evaluate(() => send('status'))).hasPicker, false);
+  await page.evaluate(() => send('capture'));
+  await page.locator('#unknown').click();
+  await page.locator('#unknown').filter({hasText:'即時'}).waitFor();
+  const state = await page.evaluate(() => send('status'));
+  assert.equal(state.hasPicker, true);
+  assert.match(state.diagnostic,/Instant/);
+  assert.doesNotMatch(state.diagnostic,/PRIVATE/);
+});
+
+test('signed-in layout: reasoning slider resets and protects keyboard and pointer changes', async t => {
+  const dir = path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension');
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: ['--disable-extensions-except='+dir, '--load-extension='+dir]
+  });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(3500);
+  await context.route('**/*', route => route.fulfill({contentType:'text/html; charset=utf-8',body:`
+    <button type="button" aria-label="選取 ChatGPT 模型" aria-expanded="false" aria-haspopup="menu"
+      data-composer-navigation-target="reasoning" data-selected-reasoning-effort="high" id="picker">高</button>
+    <div role="menu" id="levels" hidden>
+      <div role="menuitem" aria-label="選取模型">6.2 Sol</div>
+      <div role="menuitem" aria-label="效能" data-reasoning-slider="true" tabindex="0" id="power">
+        <span role="slider" aria-hidden="true" aria-valuemin="0" aria-valuemax="4" aria-valuenow="4" id="thumb">●</span>
+      </div>
+      <div role="menuitemradio" aria-checked="true">預設</div>
+    </div>
+    <script>
+      let value = 4;
+      function change(n) {
+        value = Math.max(0,Math.min(4,n));
+        thumb.setAttribute('aria-valuenow',value);
+        picker.dataset.selectedReasoningEffort = value ? 'high' : 'none';
+        picker.innerText = levels.hidden ? (value ? '高' : '即時') : '選擇模型';
+      }
+      picker.onclick = () => {
+        levels.hidden = !levels.hidden;
+        picker.setAttribute('aria-expanded',!levels.hidden);
+        picker.setAttribute('aria-controls','levels');
+        change(value);
+        if (!levels.hidden) power.focus();
+      };
+      power.onkeydown = e => {
+        if (e.key === 'ArrowLeft') change(value-1);
+        if (e.key === 'ArrowRight') change(value+1);
+        if (e.key === 'Escape') picker.click();
+      };
+      power.onpointerdown = () => change(3);
+    </script>`}));
+  await page.goto('https://chatgpt.com/');
+  const picker = page.locator('#picker');
+  const dialog = page.locator('dialog');
+  const thumb = page.locator('#thumb');
+  await picker.filter({hasText:'即時'}).waitFor();
+  await picker.click();
+  await page.keyboard.press('ArrowRight');
+  await dialog.waitFor();
+  assert.equal(await thumb.getAttribute('aria-valuenow'),'0');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'detached'});
+  await thumb.click();
+  await dialog.waitFor();
+  assert.equal(await thumb.getAttribute('aria-valuenow'),'0');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await dialog.waitFor({state:'detached'});
+  await thumb.click();
+  assert.equal(await thumb.getAttribute('aria-valuenow'),'3');
+  await picker.click();
+  await page.evaluate(() => history.pushState({}, '', '/c/new'));
+  await picker.filter({hasText:'即時'}).waitFor();
 });

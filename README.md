@@ -59,10 +59,16 @@ The extension's purpose is to help users make model-selection decisions more del
 
 From [GitHub Releases](https://github.com/AghDoo/chatgpt-quota-guard/releases), download the attached `chatgpt-quota-guard-vX.Y.Z.zip` when available. Extract it before installation. GitHub's **Source code** archives use the repository layout instead.
 
-1. Open `chrome://extensions` in Chrome and enable **Developer mode**.
+1. Open `edge://extensions` in Microsoft Edge or `chrome://extensions` in Chrome and enable **Developer mode**.
 2. Choose **Load unpacked** and select the repository's `extension/` folder or the extracted ZIP folder containing `manifest.json`.
 3. Reload any open tabs at https://chatgpt.com/. The interface is in Traditional Chinese.
 4. Open the toolbar popup to check the detected model and reset the current conversation. If detection fails, select Instant manually.
+
+### Testing in Microsoft Edge
+
+Disable older copies before loading the extracted folder. Refresh the ChatGPT tab after each extension update. The toolbar popup shows the installed version and connection status. Closing the popup leaves the guard active. Open ChatGPT’s model menu and try raising the performance slider or selecting Thinking without sending a message. A confirmation should appear. After allowing a slider change, choose the desired level again. If the button only says ChatGPT, open its menu so the extension can check the selected row, or use the toolbar retry button.
+
+For the five-level performance picker, the guard reads the reasoning control and attempts to return the slider to zero with left-arrow events. If the picker is not detected, choose **診斷模型選單**, then click the ChatGPT model button within 20 seconds. Reopen the toolbar popup to see the local report. This may select Instant. No diagnostic data is uploaded.
 
 ## Scope and limitations
 

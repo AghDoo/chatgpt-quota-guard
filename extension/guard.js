@@ -1,27 +1,126 @@
 (() => {
+  const effortButton = 'button[data-composer-navigation-target="reasoning"],button[data-selected-reasoning-effort],button[aria-label="選取 ChatGPT 模型"]';
+  const effortRow = '[data-reasoning-slider="true"]';
+  function sliderFor(button) {
+    if (!button?.matches(effortButton)) return null;
+    const menu = document.getElementById(button.getAttribute('aria-controls') || '');
+    const slider = (menu || document).querySelector(effortRow + ' [role="slider"][aria-valuemin="0"][aria-valuenow]');
+    return visible(slider) ? slider : null;
+  }
   const triggerSelector = '[data-testid="model-switcher-dropdown-button"]';
-  const itemSelector = '[role="menuitem"],[role="menuitemradio"],[role="option"],button';
-  const trigger = () => document.querySelector(triggerSelector);
+  const itemSelector = '[role="menuitem"],[role="menuitemradio"],[role="option"],[data-testid^="model-switcher-gpt-"],button';
+  const composerMenu = '[data-testid="composer-intelligence-picker-content"]';
+  const composerTrigger = '[data-testid="composer-intelligence-picker-trigger"],button.__composer-pill[aria-haspopup="menu"]';
+  const options = '[role="menuitem"],[role="menuitemradio"],[role="option"],[data-testid^="model-switcher-gpt-"],[role="menu"] button,[role="listbox"] button,' + composerMenu + ' button';
+  let learnedButton;
+  let diagnostic = '';
+  let captureUntil = 0;
+  let collecting = false;
+  function describe(el) {
+    const id = el.dataset.testid || '';
+    const role = el.getAttribute('role') || '';
+    const label = model(el)?.match(names)?.[0] || '?';
+    return [el.tagName, /^(button|menuitem|menuitemradio|option|combobox)$/.test(role) && role,
+      /^(model|composer|intelligence)[a-z-]{0,60}$/.test(id) && id,
+      el.hasAttribute('aria-haspopup') && 'popup', el.hasAttribute('aria-controls') && 'controls',
+      el.closest('form') && 'form', el.closest('header') && 'header', label].filter(Boolean).join('/');
+  }
+
+  function capturePicker(target) {
+    captureUntil = 0;
+    const button = target.closest('button,[role="button"],[aria-haspopup],[aria-expanded]') || target;
+    if (button.closest('article,[contenteditable="true"],textarea,input')) return;
+    diagnostic = '按鈕 ' + describe(button);
+    const pageKey = key;
+    collecting = true;
+    setTimeout(() => {
+      collecting = false;
+      if (pageKey !== route()) return;
+      const rows = [...document.querySelectorAll(options)].filter(el => visible(el) && !el.closest('article,[contenteditable="true"]'));
+      const slider = sliderFor(button);
+      if (slider) {
+        diagnostic += '\n效能滑桿 ' + slider.getAttribute('aria-valuenow') + ' / ' + slider.getAttribute('aria-valuemax');
+        restore();
+        return;
+      }
+      const instant = rows.find(el => option(el) === 'Instant');
+      diagnostic += '\n選項 ' + (rows.filter(el => model(el)).slice(0,8).map(describe).join(', ') || '未辨識');
+      // Only reuse a control when it is still expanded and owns the picker.
+      const linked = document.getElementById(button.getAttribute('aria-controls') || '');
+      if (instant && linked?.contains(instant) && button.getAttribute('aria-expanded') === 'true' &&
+          button.matches('button[type="button"],[role="button"]')) {
+        learnedButton = button;
+      }
+      if (instant && decisions.get(key) !== 'allow' && !pending && !instant.matches('[aria-checked="true"],[aria-selected="true"]')) instant.click();
+    }, 600);
+  }
+
+  function trigger() {
+    const effort = [...document.querySelectorAll(effortButton)].find(visible);
+    if (effort) return effort;
+    if (visible(learnedButton)) return learnedButton;
+    const candidates = [...document.querySelectorAll(composerTrigger + ',' + triggerSelector)].filter(visible);
+    const known = candidates.find(el => el.getAttribute('aria-expanded') === 'true') ||
+      candidates.find(el => model(el));
+    if (known) return known;
+    const controls = document.querySelectorAll('[aria-haspopup="menu"],[aria-haspopup="listbox"],button[aria-expanded],[role="button"][aria-expanded],header button,form button,[role="combobox"]');
+    const fallback = [...controls].find(el => {
+      if (!visible(el) || el.closest('nav,aside,article,[role="menu"],[role="listbox"],[contenteditable="true"]')) return false;
+      if (el.matches(':disabled,[type="submit"],[data-testid="send-button"]')) return false;
+      if (el instanceof HTMLButtonElement && el.form && el.type === 'submit') return false;
+      if (el.closest('header') && el.hasAttribute('aria-haspopup') && /^ChatGPT(\s+[\d.]+)?$/.test(el.innerText.trim())) return true;
+      const description = [el.getAttribute('aria-label'), el.title, el.dataset.testid].join(' ');
+      if (/model[- ](?:selector|switcher|picker)|(?:select|switch|choose) (?:a )?model|模型選單|模型選擇|選擇模型|切換模型|选择模型|切换模型/i.test(description)) return true;
+      return /^(?:ChatGPT\s*)?(?:即時|即时|思考(?:中)?|自動|自动|Instant|Thinking|Auto|Pro)$/i.test(el.innerText.trim()) &&
+        (el.hasAttribute('aria-haspopup') || el.hasAttribute('aria-expanded') || !!el.closest('form:has(#prompt-textarea)'));
+    });
+    return fallback || candidates[0];
+  }
   const visible = el => el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden';
   const names = /\b(Instant|Thinking|Pro|Auto|Fast|Legacy)\b|即時|即时|思考|自動|自动/i;
 
   function model(el) {
     if (!el) return null;
+    if (el.matches(effortButton)) {
+      if (el.dataset.selectedReasoningEffort === 'none') return 'Instant';
+      if (el.dataset.selectedReasoningEffort) return '進階效能';
+    }
     const id = el.dataset.testid || '';
     const slug = id.startsWith('model-switcher-') && !el.matches(triggerSelector)
       ? id.slice('model-switcher-'.length) : '';
-    const match = el.innerText?.match(names) || slug.match(names) || el.getAttribute('aria-label')?.match(names);
+    const match = slug.match(names) || el.innerText?.split('\n')[0].match(names) ||
+      el.getAttribute('aria-label')?.match(names) || el.title?.match(names);
     if (match) return /^(instant|即時|即时)$/i.test(match[0]) ? 'Instant' : match[0];
     return /^(gpt-|o\d)/i.test(slug) ? slug : null;
   }
 
   function option(el) {
     if (!el || el.matches(triggerSelector) || el.matches('[aria-haspopup="menu"],[aria-disabled="true"],:disabled')) return null;
+    if (el.dataset.testid?.startsWith('model-switcher-') || el.closest(composerMenu)) return model(el);
+    const menu = el.closest('[role="menu"],[role="listbox"]');
+    // Some layouts expose only a detached, unlabelled menu.
+    if (menu) {
+      const labels = [...menu.querySelectorAll(itemSelector)].map(model);
+      if (labels.includes('Instant') && labels.some(label => /^(thinking|pro|思考)$/i.test(label))) return model(el);
+    }
     const button = trigger();
     if (!button) return null;
     const linked = document.getElementById(button.getAttribute('aria-controls') || '');
-    if (!el.dataset.testid?.startsWith('model-switcher-') && !linked?.contains(el)) return null;
-    return model(el);
+    if (linked?.contains(el) || (menu && button.id && menu.getAttribute('aria-labelledby') === button.id)) return model(el);
+    return null;
+  }
+
+  function currentModel(button) {
+    const slider = sliderFor(button);
+    if (slider) return slider.getAttribute('aria-valuenow') === '0' ? 'Instant' : '進階效能';
+    if (button?.matches(effortButton)) return model(button);
+    const selected = document.querySelectorAll('[aria-checked="true"],[aria-selected="true"],[data-state="checked"]');
+    for (const row of selected) {
+      if (!row.matches(itemSelector) || !visible(row)) continue;
+      const name = option(row);
+      if (name) return name;
+    }
+    return model(button);
   }
 
   const decisions = new Map();
@@ -32,6 +131,9 @@
   let restoring = false;
   let attempted = false;
   let timer;
+  let inspected;
+  let openedForRestore;
+  let lastStep;
 
   function syncRoute() {
     const next = route();
@@ -45,6 +147,8 @@
     }
     draftSent = 0;
     key = next;
+    inspected = null;
+    openedForRestore = lastStep = null;
     attempted = false;
     restoring = false;
     clearTimeout(timer);
@@ -61,19 +165,38 @@
     });
   }
 
-  function restore() {
+  function restore(force = false) {
     syncRoute();
     const button = trigger();
-    if (!visible(button) || pending || decisions.get(key) === 'allow') return;
-    const current = model(button);
-    if (!current || current === 'Instant') {
+    if (pending || collecting || decisions.get(key) === 'allow') return;
+    const current = currentModel(button);
+    const slider = sliderFor(button);
+    if (slider && current !== 'Instant') {
+      const value = Number(slider.getAttribute('aria-valuenow'));
+      if (!Number.isInteger(value) || value < 1 || value > 10 || value === lastStep) return;
+      lastStep = value;
+      // The menu row handles arrow keys. The thumb itself is aria-hidden.
+      slider.closest(effortRow).dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'ArrowLeft', code: 'ArrowLeft', bubbles: true, cancelable: true
+      }));
+      return;
+    }
+    if (!slider || current === 'Instant') lastStep = null;
+    if (slider && current === 'Instant' && openedForRestore === button) {
+      openedForRestore = null;
+      slider.closest(effortRow).dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', code:'Escape', bubbles:true, cancelable:true}));
+    }
+    const inspectHome = key === '/' && button && inspected !== button &&
+      (button === learnedButton || button.matches(triggerSelector) || /模型|model/i.test(button.getAttribute('aria-label') || '') ||
+        (button.closest('header') && /^ChatGPT/.test(button.innerText)));
+    if ((!current && !force && !restoring && !inspectHome) || current === 'Instant') {
       attempted = false;
       restoring = false;
       clearTimeout(timer);
       return;
     }
     if (attempted && !restoring) return;
-    const instant = Array.from(document.querySelectorAll('[data-testid^="model-switcher-"],[role="menu"] button,[role="menuitem"],[role="menuitemradio"],[role="option"]'))
+    const instant = !button?.matches(effortButton) && Array.from(document.querySelectorAll(options))
       .find(el => visible(el) && option(el) === 'Instant');
     if (instant) {
       attempted = true;
@@ -81,7 +204,9 @@
       clearTimeout(timer);
       instant.click();
       if (model(trigger()) === 'Instant') attempted = false;
-    } else if (!attempted) {
+    } else if (button && !attempted) {
+      inspected = button;
+      if (button.matches(effortButton) && button.getAttribute('aria-expanded') !== 'true') openedForRestore = button;
       attempted = restoring = true;
       timer = setTimeout(() => { restoring = false; }, 1500);
       openMenu(button);
@@ -114,6 +239,9 @@
       <button>允許此對話切換模型</button>
       <button>此對話一律封鎖，不再詢問</button></section>`;
     shadow.querySelector('h2').textContent = '切換至 ' + name + '？';
+    if (item.matches(effortRow)) {
+      shadow.querySelector('p').textContent = '提高效能可能使用更多額度。允許後，請再選一次想要的效能等級。';
+    }
     const [cancel, allow, block] = shadow.querySelectorAll('button');
     cancel.onclick = () => dialog.close();
     block.onclick = () => dialog.close('block');
@@ -126,6 +254,7 @@
       const choice = dialog.returnValue;
       if (choice) decisions.set(key, choice);
       if (choice !== 'allow') return restore();
+      if (item.matches(effortRow)) return;
       if (visible(item) && option(item) === name) return item.click();
       // Moving focus to the dialog can unmount the original menu.
       openMenu(trigger());
@@ -145,9 +274,26 @@
 
   function intercept(event) {
     syncRoute();
-    if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
     const target = event.target;
     if (!(target instanceof Element)) return;
+    const row = target.closest(effortRow);
+    if (row && decisions.get(key) !== 'allow') {
+      if (event.type === 'keydown' && !['ArrowRight','ArrowUp','End','PageUp'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!pending && decisions.get(key) !== 'block' && ['pointerup','click','keydown'].includes(event.type)) {
+        confirmSwitch(row, '進階效能');
+      }
+      return;
+    }
+    if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
+    if (event.isTrusted && event.type === 'pointerdown' && Date.now() < captureUntil) capturePicker(target);
+    if (event.type === 'click' && key === '/' && target.closest('[data-testid="create-new-chat-button"],a[href="/"]')) {
+      decisions.delete(key);
+      inspected = null;
+      attempted = false;
+      schedule();
+    }
     if (target.closest('a[href]')) draftSent = 0;
     if ((event.type === 'click' && target.closest('[data-testid="send-button"]')) ||
         (event.key === 'Enter' && !event.shiftKey && !event.isComposing && target.closest('#prompt-textarea'))) {
@@ -178,22 +324,37 @@
   }
   new MutationObserver(schedule).observe(document, {
     subtree: true, childList: true, characterData: true, attributes: true,
-    attributeFilter: ['aria-label','aria-expanded','data-testid']
+    attributeFilter: ['aria-label','aria-expanded','data-testid','aria-checked','aria-selected','hidden','data-state',
+      'data-selected-reasoning-effort','aria-valuenow','aria-controls','data-composer-navigation-target']
   });
   window.addEventListener('popstate', () => {
     draftSent = 0;
     schedule();
   });
-  window.navigation?.addEventListener('navigatesuccess', schedule);
+  window.navigation?.addEventListener('navigatesuccess', () => { syncRoute(); schedule(); });
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
     syncRoute();
+    if (message === 'capture') {
+      captureUntil = Date.now() + 20000;
+      diagnostic = '等待點選模型按鈕';
+      reply({ ready: true });
+      return;
+    }
     if (message === 'reset') {
       decisions.delete(key);
       pending?.close();
       attempted = false;
-      restore();
+      restore(true);
     }
-    reply({ mode: decisions.get(key) || 'ask', model: model(trigger()) });
+    const respond = () => {
+      const button = trigger();
+      reply({ mode: decisions.get(key) || 'ask', model: currentModel(button), hasPicker: !!button, diagnostic });
+    };
+    if (message !== 'status') {
+      setTimeout(respond, 450);
+      return true;
+    }
+    respond();
   });
   schedule();
 })();

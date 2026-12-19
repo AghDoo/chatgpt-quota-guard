@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ChatGPT Quota Guard",
   "description": "預設使用 Instant，切換其他模型前先確認。可針對單一對話解除或靜默封鎖。",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "action": { "default_popup": "popup.html" },
   "content_scripts": [{
     "matches": ["https://chatgpt.com/*"],
