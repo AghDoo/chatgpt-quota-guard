@@ -1,0 +1,11 @@
+{
+  "name": "chatgpt-quota-guard",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "package": "cd extension && zip -j ../quota-guard.zip manifest.json guard.js popup.* ../LICENSE"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

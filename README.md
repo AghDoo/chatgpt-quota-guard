@@ -4,7 +4,7 @@
 
 Keep Instant as default. Save advanced models for what matters.
 
-ChatGPT Quota Guard is a browser extension concept designed to help you manage how you use ChatGPT models. It keeps everyday conversations on **Instant** by default and adds an intentional checkpoint before switching to a higher-usage model.
+ChatGPT Quota Guard is a browser extension designed to help you manage how you use ChatGPT models. It keeps everyday conversations on **Instant** by default and adds an intentional checkpoint before switching to a higher-usage model.
 
 The goal is simple: keep routine conversations lightweight, and reserve your higher-capability model usage for tasks where it makes a meaningful difference.
 
@@ -32,7 +32,7 @@ The confirmation is a deliberate decision point—not a permanent change to your
 
 ### 3. Two ways to handle a blocked switch
 
-If you decline to unlock a higher-capability model, the selected behavior is:
+Choose one of these policies, or keep Instant and ask again next time by pressing Escape:
 
 - **Allow for this conversation:** explicitly permit the higher-capability model for the current conversation.
 - **Block silently for this conversation:** keep the conversation on Instant and silently block further attempts to switch away during that conversation.
@@ -55,11 +55,35 @@ It does not provide additional model usage, change ChatGPT subscription limits, 
 
 The extension's purpose is to help users make model-selection decisions more deliberately.
 
-## Project status
+## Install locally · 0.1.0 preview
 
-This repository is the home of the ChatGPT Quota Guard browser extension.
+1. Open `chrome://extensions` in Chrome and enable **Developer mode**.
+2. Choose **Load unpacked** and select the repository's `extension/` folder or the extracted ZIP folder containing `manifest.json`.
+3. Reload any open tabs at https://chatgpt.com/. The interface is in Traditional Chinese.
+4. Open the toolbar popup to check the detected model and reset the current conversation. If detection fails, select Instant manually.
 
-**Status: Early development.** Implementation details, supported browsers, installation instructions, and release availability will be documented here as they are verified.
+## Scope and limitations
+
+- Decisions live in memory in one tab. Returning to a conversation via in-page navigation preserves its decision. Reloading clears all decisions. An unlock allows all models in that conversation.
+- For a new chat, the extension associates the draft decision with the next conversation URL within 30 seconds of a detected send. Following a link or using browser history cancels this transfer. Unusual navigation or failed sends can affect this heuristic.
+- The extension relies on the model switcher's DOM attributes and recognizable labels. It attempts to restore Instant when the selector shows a known alternative. Unknown controls, unavailable models, site updates and automatic routing may escape detection. It does not block message submission. Check the model before sending.
+- No backend, analytics, conversation text collection or persistent storage. The content script runs only on chatgpt.com.
+
+## Development and verification
+
+The extension runs directly from source. For the browser test, install Node.js 20+ and run:
+
+```sh
+npm ci
+npx playwright install chromium
+npm test
+```
+
+The test loads the unpacked MV3 extension into a temporary Chromium profile and intercepts requests with a local fixture. It covers automatic restoration, keyboard and pointer selection, cancellation, unlock, silent blocking, menu replacement and conversation navigation. Live signed-in ChatGPT compatibility still needs verification.
+
+To check manually, start with Instant, select Thinking and cancel. Try again and allow the switch. Reset in the toolbar and verify Instant returns. Choose silent blocking and retry the switch, then check that a different chat prompts again.
+
+Run `npm run package` with the zip utility installed to create `quota-guard.zip`.
 
 ## License
 
