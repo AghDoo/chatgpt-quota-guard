@@ -28,7 +28,7 @@ other.onclick = () => other.textContent = 'ok';
 </script>`;
 
 test('installed MV3 guard', async t => {
-  const dir = path.resolve('extension');
+  const dir = path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension');
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium', headless: true,
     args: ['--disable-extensions-except='+dir, '--load-extension='+dir]

@@ -55,7 +55,9 @@ It does not provide additional model usage, change ChatGPT subscription limits, 
 
 The extension's purpose is to help users make model-selection decisions more deliberately.
 
-## Install locally · 0.1.0 preview
+## Install from a release or source
+
+From [GitHub Releases](https://github.com/AghDoo/chatgpt-quota-guard/releases), download the attached `chatgpt-quota-guard-vX.Y.Z.zip` when available. Extract it before installation. GitHub's **Source code** archives use the repository layout instead.
 
 1. Open `chrome://extensions` in Chrome and enable **Developer mode**.
 2. Choose **Load unpacked** and select the repository's `extension/` folder or the extracted ZIP folder containing `manifest.json`.
@@ -83,7 +85,13 @@ The test loads the unpacked MV3 extension into a temporary Chromium profile and 
 
 To check manually, start with Instant, select Thinking and cancel. Try again and allow the switch. Reset in the toolbar and verify Instant returns. Choose silent blocking and retry the switch, then check that a different chat prompts again.
 
-Run `npm run package` with the zip utility installed to create `quota-guard.zip`.
+## Releases
+
+Use Bash, Node.js, zip and unzip. Run `npm run package` for a local build. The ZIP contains the four extension files, README and LICENSE at its root.
+
+1. Set the version in `extension/manifest.json` and write English and Traditional Chinese notes in `releases/vX.Y.Z.md`.
+2. Commit and push the intended revision. With Playwright installed and GitHub CLI authenticated, run `npm run release:draft`. This runs the browser test and attaches a fresh ZIP to a draft targeting the current commit in `AghDoo/chatgpt-quota-guard`.
+3. Check the target, notes and extracted extension before publishing the draft on GitHub. Publishing creates the corresponding `vX.Y.Z` tag if it does not exist.
 
 ## License
 
