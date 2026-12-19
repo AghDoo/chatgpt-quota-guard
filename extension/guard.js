@@ -134,6 +134,27 @@
   let inspected;
   let openedForRestore;
   let lastStep;
+  const retryDelays = [500, 1000, 2000, 4000, 8000];
+  let retries = 0;
+
+  function stopRetries() {
+    clearTimeout(timer);
+    timer = undefined;
+    retries = 0;
+    attempted = restoring = false;
+    lastStep = openedForRestore = null;
+  }
+
+  // Hydration may attach handlers without changing any observed attribute.
+  function verifyLater() {
+    if (timer !== undefined || retries >= retryDelays.length) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      attempted = restoring = false;
+      lastStep = null;
+      schedule();
+    }, retryDelays[retries++]);
+  }
 
   function syncRoute() {
     const next = route();
@@ -148,10 +169,7 @@
     draftSent = 0;
     key = next;
     inspected = null;
-    openedForRestore = lastStep = null;
-    attempted = false;
-    restoring = false;
-    clearTimeout(timer);
+    stopRetries();
   }
 
   function openMenu(button) {
@@ -168,13 +186,15 @@
   function restore(force = false) {
     syncRoute();
     const button = trigger();
-    if (pending || collecting || decisions.get(key) === 'allow') return;
+    if (decisions.get(key) === 'allow') return stopRetries();
+    if (pending || collecting) return;
     const current = currentModel(button);
     const slider = sliderFor(button);
     if (slider && current !== 'Instant') {
       const value = Number(slider.getAttribute('aria-valuenow'));
       if (!Number.isInteger(value) || value < 1 || value > 10 || value === lastStep) return;
       lastStep = value;
+      verifyLater();
       // The menu row handles arrow keys. The thumb itself is aria-hidden.
       slider.closest(effortRow).dispatchEvent(new KeyboardEvent('keydown', {
         key: 'ArrowLeft', code: 'ArrowLeft', bubbles: true, cancelable: true
@@ -189,26 +209,22 @@
     const inspectHome = key === '/' && button && inspected !== button &&
       (button === learnedButton || button.matches(triggerSelector) || /模型|model/i.test(button.getAttribute('aria-label') || '') ||
         (button.closest('header') && /^ChatGPT/.test(button.innerText)));
-    if ((!current && !force && !restoring && !inspectHome) || current === 'Instant') {
-      attempted = false;
-      restoring = false;
-      clearTimeout(timer);
-      return;
-    }
+    if (current === 'Instant') return stopRetries();
+    if (!current && !force && !restoring && !inspectHome) return;
     if (attempted && !restoring) return;
     const instant = !button?.matches(effortButton) && Array.from(document.querySelectorAll(options))
       .find(el => visible(el) && option(el) === 'Instant');
     if (instant) {
       attempted = true;
       restoring = false;
-      clearTimeout(timer);
+      verifyLater();
       instant.click();
       if (model(trigger()) === 'Instant') attempted = false;
     } else if (button && !attempted) {
       inspected = button;
       if (button.matches(effortButton) && button.getAttribute('aria-expanded') !== 'true') openedForRestore = button;
       attempted = restoring = true;
-      timer = setTimeout(() => { restoring = false; }, 1500);
+      verifyLater();
       openMenu(button);
     }
   }
@@ -291,7 +307,7 @@
     if (event.type === 'click' && key === '/' && target.closest('[data-testid="create-new-chat-button"],a[href="/"]')) {
       decisions.delete(key);
       inspected = null;
-      attempted = false;
+      stopRetries();
       schedule();
     }
     if (target.closest('a[href]')) draftSent = 0;
@@ -324,7 +340,7 @@
   }
   new MutationObserver(schedule).observe(document, {
     subtree: true, childList: true, characterData: true, attributes: true,
-    attributeFilter: ['aria-label','aria-expanded','data-testid','aria-checked','aria-selected','hidden','data-state',
+    attributeFilter: ['aria-label','aria-expanded','data-testid','aria-checked','aria-selected','hidden','data-state','disabled','aria-disabled',
       'data-selected-reasoning-effort','aria-valuenow','aria-controls','data-composer-navigation-target']
   });
   window.addEventListener('popstate', () => {
@@ -343,12 +359,13 @@
     if (message === 'reset') {
       decisions.delete(key);
       pending?.close();
-      attempted = false;
+      stopRetries();
       restore(true);
     }
     const respond = () => {
       const button = trigger();
-      reply({ mode: decisions.get(key) || 'ask', model: currentModel(button), hasPicker: !!button, diagnostic });
+      reply({ mode: decisions.get(key) || 'ask', model: currentModel(button), hasPicker: !!button,
+        diagnostic, retrying: timer !== undefined && decisions.get(key) !== 'allow' });
     };
     if (message !== 'status') {
       setTimeout(respond, 450);

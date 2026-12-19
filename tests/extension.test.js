@@ -244,7 +244,10 @@ test('manual picker diagnostic excludes unrelated content and remembers a linked
   assert.doesNotMatch(state.diagnostic,/PRIVATE/);
 });
 
-test('signed-in layout: reasoning slider resets and protects keyboard and pointer changes', async t => {
+test('signed-in layout: reasoning slider resets and protects keyboard and pointer changes', t => testSlider(t, false));
+test('first load: retry an unresponsive picker and slider without opening the popup', t => testSlider(t, true));
+
+async function testSlider(t, slowStart) {
   const dir = path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension');
   const context = await chromium.launchPersistentContext('', {
     channel: 'chromium', headless: true,
@@ -265,6 +268,9 @@ test('signed-in layout: reasoning slider resets and protects keyboard and pointe
     </div>
     <script>
       let value = 4;
+      let ready = ${!slowStart};
+      let sliderReady = ${!slowStart};
+      window.openAttempts = 0;
       function change(n) {
         value = Math.max(0,Math.min(4,n));
         thumb.setAttribute('aria-valuenow',value);
@@ -272,6 +278,12 @@ test('signed-in layout: reasoning slider resets and protects keyboard and pointe
         picker.innerText = levels.hidden ? (value ? '高' : '即時') : '選擇模型';
       }
       picker.onclick = () => {
+        if (levels.hidden) window.openAttempts++;
+        // Installing event handlers later does not cause a DOM mutation.
+        if (!ready) {
+          setTimeout(() => { ready = true; }, 200);
+          return;
+        }
         levels.hidden = !levels.hidden;
         picker.setAttribute('aria-expanded',!levels.hidden);
         picker.setAttribute('aria-controls','levels');
@@ -279,6 +291,10 @@ test('signed-in layout: reasoning slider resets and protects keyboard and pointe
         if (!levels.hidden) power.focus();
       };
       power.onkeydown = e => {
+        if (!sliderReady) {
+          setTimeout(() => { sliderReady = true; }, 200);
+          return;
+        }
         if (e.key === 'ArrowLeft') change(value-1);
         if (e.key === 'ArrowRight') change(value+1);
         if (e.key === 'Escape') picker.click();
@@ -289,7 +305,8 @@ test('signed-in layout: reasoning slider resets and protects keyboard and pointe
   const picker = page.locator('#picker');
   const dialog = page.locator('dialog');
   const thumb = page.locator('#thumb');
-  await picker.filter({hasText:'即時'}).waitFor();
+  await picker.filter({hasText:'即時'}).waitFor({timeout: 5000});
+  assert.equal(await page.evaluate(() => window.openAttempts), slowStart ? 2 : 1);
   await picker.click();
   await page.keyboard.press('ArrowRight');
   await dialog.waitFor();
@@ -307,4 +324,4 @@ test('signed-in layout: reasoning slider resets and protects keyboard and pointe
   await picker.click();
   await page.evaluate(() => history.pushState({}, '', '/c/new'));
   await picker.filter({hasText:'即時'}).waitFor();
-});
+}
