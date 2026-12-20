@@ -1,46 +1,58 @@
-document.querySelector('header').textContent += ' · v' + chrome.runtime.getManifest().version;
-const reset = document.querySelector('button');
-const modes = { ask: '切換前詢問', allow: '此對話可自由切換', block: '此對話僅限 Instant' };
-
+const { t } = quotaI18n;
+const $ = selector => document.querySelector(selector);
+$('header').textContent += ' · v' + chrome.runtime.getManifest().version;
+const language = $('#language');
+const reset = $('#reset');
 let refresh;
 let request = 0;
+
+function render({ mode = 'offline', model, hasPicker, diagnostic, retrying }) {
+  const inactive = mode === 'codex' || mode === 'offline';
+  $('h1').textContent = t(mode);
+  $('section').hidden = inactive;
+  reset.hidden = inactive || (mode === 'ask' && model === 'Instant');
+  if (inactive) {
+    $('p').textContent = t(mode === 'codex' ? 'paused' : 'access');
+    return;
+  }
+  $('pre').textContent = diagnostic || '';
+  $('p').textContent = model ? t('current', t(model)) : t(hasPicker ? 'unknown' : 'missing');
+  reset.textContent = t(mode !== 'ask' ? 'reset' : hasPicker ? 'retry' : 'detect');
+  if (retrying && model !== 'Instant') $('p').textContent = t('retrying');
+  if (model !== 'Instant' && mode !== 'allow') refresh = setTimeout(() => update('status'), 750);
+}
+
 async function update(message) {
   clearTimeout(refresh);
   const id = ++request;
   try {
-    const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
-    const { mode, model, hasPicker, diagnostic, ready, retrying } = await chrome.tabs.sendMessage(tab.id, message);
+    const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
+    const state = await chrome.tabs.sendMessage(tab.id, message);
     if (id !== request) return;
-    if (mode === 'codex') {
-      document.querySelector('h1').textContent = 'Codex 模式';
-      document.querySelector('p').textContent = '已暫停防護。回到一般 ChatGPT 對話後會自動恢復。';
-      reset.hidden = true;
-      document.querySelector('section').hidden = true;
-      return;
-    }
-    if (ready) return window.close();
-    document.querySelector('section').hidden = false;
-    document.querySelector('pre').textContent = diagnostic || '';
-    document.querySelector('h1').textContent = modes[mode];
-    document.querySelector('p').textContent = model
-      ? model === 'Instant' ? '目前為即時（Instant）' : '目前模式為 ' + model
-      : hasPicker
-        ? '已找到選單，但按鈕未顯示可辨識的模型。可嘗試切回 Instant，並在頁面確認。'
-        : '已連上頁面，找不到模型按鈕。請展開 ChatGPT 的模型選單，檢查是否有 Instant。';
-    reset.hidden = mode === 'ask' && model === 'Instant';
-    reset.textContent = mode === 'ask' ? hasPicker ? '重新偵測並切回 Instant' : '重新偵測' : '重設此對話的選擇';
-    if (retrying && model !== 'Instant') {
-      document.querySelector('p').textContent = '正在嘗試切回即時，請稍候。';
-    }
-    if (model !== 'Instant' && mode !== 'allow') refresh = setTimeout(() => update('status'), 750);
+    if (state.ready) return window.close();
+    render(state);
   } catch {
-    if (id !== request) return;
-    document.querySelector('section').hidden = true;
-    document.querySelector('h1').textContent = '未連上 ChatGPT';
-    document.querySelector('p').textContent = '請確認此擴充功能可存取 chatgpt.com，然後重新整理對話頁面。';
-    reset.hidden = true;
+    if (id === request) render({});
   }
 }
+
+language.onchange = async () => {
+  $('[role="alert"]').textContent = '';
+  try {
+    await chrome.storage.local.set({language: language.value});
+  } catch {
+    language.value = quotaI18n.preference;
+    $('[role="alert"]').textContent = t('saveError');
+  }
+};
 reset.onclick = () => update('reset');
-document.querySelector('#capture').onclick = () => update('capture');
-update('status');
+$('#capture').onclick = () => update('capture');
+quotaI18n.subscribe(() => {
+  document.documentElement.lang = quotaI18n.lang;
+  language.value = quotaI18n.preference;
+  $('label span').textContent = t('language');
+  $('option[value="auto"]').textContent = t('auto');
+  $('#capture').textContent = t('diagnose');
+  $('small').textContent = t('instructions');
+  update('status');
+});

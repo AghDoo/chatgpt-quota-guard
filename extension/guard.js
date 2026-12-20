@@ -1,4 +1,5 @@
 (() => {
+  const { t } = quotaI18n;
   // ChatGPT can switch modes without a document load or even a URL change.
   // Only inspect active mode controls, never sidebar links or conversation text.
   const codexPath = () => /^\/(?:[a-z]{2}(?:-[a-z]+)?\/)?codex(?:\/|$)/i.test(location.pathname);
@@ -28,7 +29,7 @@
     inspected = learnedButton = null;
     draftSent = captureUntil = 0;
     collecting = false;
-    diagnostic = '';
+    diagnostic = null;
     if (pending) {
       pending.close();
       pending.remove();
@@ -37,21 +38,31 @@
     if (!paused) schedule();
     return paused;
   }
-  const effortButton = 'button[data-composer-navigation-target="reasoning"],button[data-selected-reasoning-effort],button[aria-label="選取 ChatGPT 模型"]';
+  const effortButton = 'button[data-composer-navigation-target="reasoning"],button[data-selected-reasoning-effort],button[data-testid="composer-reasoning-button"],button[aria-label="選取 ChatGPT 模型"],button[aria-label="选择 ChatGPT 模型"],button[aria-label="Select ChatGPT model" i]';
   const effortRow = '[data-reasoning-slider="true"]';
   function sliderFor(button) {
-    if (!button?.matches(effortButton)) return null;
+    if (!button) return null;
     const menu = document.getElementById(button.getAttribute('aria-controls') || '');
+    if (!menu && !button.matches(effortButton)) return null;
     const slider = (menu || document).querySelector(effortRow + ' [role="slider"][aria-valuemin="0"][aria-valuenow]');
     return visible(slider) ? slider : null;
   }
-  const triggerSelector = '[data-testid="model-switcher-dropdown-button"]';
+  const triggerSelector = '[data-testid="model-switcher-dropdown-button"],[data-testid="model-picker-trigger"],[data-testid="model-switcher-button"]';
   const itemSelector = '[role="menuitem"],[role="menuitemradio"],[role="option"],[data-testid^="model-switcher-gpt-"],button';
   const composerMenu = '[data-testid="composer-intelligence-picker-content"]';
   const composerTrigger = '[data-testid="composer-intelligence-picker-trigger"],button.__composer-pill[aria-haspopup="menu"]';
   const options = '[role="menuitem"],[role="menuitemradio"],[role="option"],[data-testid^="model-switcher-gpt-"],[role="menu"] button,[role="listbox"] button,' + composerMenu + ' button';
   let learnedButton;
-  let diagnostic = '';
+  let diagnostic = null;
+  function report() {
+    if (!diagnostic) return '';
+    if (!diagnostic.button) return t('waiting');
+    const { button, slider, rows } = diagnostic;
+    const lines = [t('button') + ' ' + button];
+    if (slider) lines.push(t('slider') + ' ' + slider);
+    if (rows) lines.push(t('options') + ' ' + (rows.join(', ') || t('unrecognized')));
+    return lines.join('\n');
+  }
   let captureUntil = 0;
   let collecting = false;
   function describe(el) {
@@ -68,7 +79,7 @@
     captureUntil = 0;
     const button = target.closest('button,[role="button"],[aria-haspopup],[aria-expanded]') || target;
     if (button.closest('article,[contenteditable="true"],textarea,input')) return;
-    diagnostic = '按鈕 ' + describe(button);
+    diagnostic = { button: describe(button) };
     const pageKey = key;
     const session = generation;
     collecting = true;
@@ -79,12 +90,12 @@
       const rows = [...document.querySelectorAll(options)].filter(el => visible(el) && !el.closest('article,[contenteditable="true"]'));
       const slider = sliderFor(button);
       if (slider) {
-        diagnostic += '\n效能滑桿 ' + slider.getAttribute('aria-valuenow') + ' / ' + slider.getAttribute('aria-valuemax');
+        diagnostic.slider = slider.getAttribute('aria-valuenow') + ' / ' + slider.getAttribute('aria-valuemax');
         restore();
         return;
       }
       const instant = rows.find(el => option(el) === 'Instant');
-      diagnostic += '\n選項 ' + (rows.filter(el => model(el)).slice(0,8).map(describe).join(', ') || '未辨識');
+      diagnostic.rows = rows.filter(el => model(el)).slice(0,8).map(describe);
       // Only reuse a control when it is still expanded and owns the picker.
       const linked = document.getElementById(button.getAttribute('aria-controls') || '');
       if (instant && linked?.contains(instant) && button.getAttribute('aria-expanded') === 'true' &&
@@ -110,7 +121,7 @@
       if (el instanceof HTMLButtonElement && el.form && el.type === 'submit') return false;
       if (el.closest('header') && el.hasAttribute('aria-haspopup') && /^ChatGPT(\s+[\d.]+)?$/.test(el.innerText.trim())) return true;
       const description = [el.getAttribute('aria-label'), el.title, el.dataset.testid].join(' ');
-      if (/model[- ](?:selector|switcher|picker)|(?:select|switch|choose) (?:a )?model|模型選單|模型選擇|選擇模型|切換模型|选择模型|切换模型/i.test(description)) return true;
+      if (/model[- ](?:selector|switcher|picker)|(?:select|switch|choose) (?:a |chatgpt )?model|(?:選取|选择)\s*ChatGPT\s*模型|模型菜单|模型選單|模型選擇|選擇模型|切換模型|选择模型|切换模型/i.test(description)) return true;
       return /^(?:ChatGPT\s*)?(?:即時|即时|思考(?:中)?|自動|自动|Instant|Thinking|Auto|Pro)$/i.test(el.innerText.trim()) &&
         (el.hasAttribute('aria-haspopup') || el.hasAttribute('aria-expanded') || !!el.closest('form:has(#prompt-textarea)'));
     });
@@ -123,14 +134,23 @@
     if (!el) return null;
     if (el.matches(effortButton)) {
       if (el.dataset.selectedReasoningEffort === 'none') return 'Instant';
-      if (el.dataset.selectedReasoningEffort) return '進階效能';
+      if (el.dataset.selectedReasoningEffort) return 'advanced';
     }
     const id = el.dataset.testid || '';
     const slug = id.startsWith('model-switcher-') && !el.matches(triggerSelector)
       ? id.slice('model-switcher-'.length) : '';
-    const match = slug.match(names) || el.innerText?.split('\n')[0].match(names) ||
+    // Prefer stable model IDs to localized labels and marketing copy.
+    const stable = [el.dataset.modelSlug, el.dataset.modelId, slug]
+      .map(id => id?.replaceAll('_', '-').match(names)).find(Boolean);
+    const match = stable || el.innerText?.split('\n')[0].match(names) ||
       el.getAttribute('aria-label')?.match(names) || el.title?.match(names);
-    if (match) return /^(instant|即時|即时)$/i.test(match[0]) ? 'Instant' : match[0];
+    if (match) {
+      const token = match[0].toLowerCase();
+      if (['instant','即時','即时'].includes(token)) return 'Instant';
+      if (['thinking','思考'].includes(token)) return 'Thinking';
+      if (['auto','自動','自动'].includes(token)) return 'Auto';
+      return token[0].toUpperCase() + token.slice(1);
+    }
     return /^(gpt-|o\d)/i.test(slug) ? slug : null;
   }
 
@@ -152,8 +172,8 @@
 
   function currentModel(button) {
     const slider = sliderFor(button);
-    if (slider) return slider.getAttribute('aria-valuenow') === '0' ? 'Instant' : '進階效能';
-    if (button?.matches(effortButton)) return model(button);
+    if (slider) return slider.getAttribute('aria-valuenow') === '0' ? 'Instant' : 'advanced';
+    if (button?.dataset.selectedReasoningEffort) return model(button);
     const selected = document.querySelectorAll('[aria-checked="true"],[aria-selected="true"],[data-state="checked"]');
     for (const row of selected) {
       if (!row.matches(itemSelector) || !visible(row)) continue;
@@ -255,7 +275,7 @@
     if (current === 'Instant') return stopRetries();
     if (!current && !force && !restoring && !inspectHome) return;
     if (attempted && !restoring) return;
-    const instant = !button?.matches(effortButton) && Array.from(document.querySelectorAll(options))
+    const instant = !button?.dataset.selectedReasoningEffort && Array.from(document.querySelectorAll(options))
       .find(el => visible(el) && option(el) === 'Instant');
     if (instant) {
       attempted = true;
@@ -276,7 +296,6 @@
     const conversation = key;
     const dialog = document.createElement('dialog');
     pending = dialog;
-    dialog.setAttribute('aria-label', '確認切換模型');
     const root = document.createElement('div');
     dialog.append(root);
     const shadow = root.attachShadow({ mode: 'closed' });
@@ -292,20 +311,25 @@
         button:last-child{background:transparent;font-weight:400}
         button:hover{filter:brightness(.94);text-decoration:underline}
       </style>
-      <section lang="zh-Hant"><small>QUOTA GUARD</small>
-      <h2></h2><p>其他模型可能使用更多額度。你的選擇只對這段對話生效。</p>
-      <button autofocus>維持 Instant</button>
-      <button>允許此對話切換模型</button>
-      <button>此對話一律封鎖，不再詢問</button></section>`;
-    shadow.querySelector('h2').textContent = '切換至 ' + name + '？';
-    if (item.matches(effortRow)) {
-      shadow.querySelector('p').textContent = '提高效能可能使用更多額度。允許後，請再選一次想要的效能等級。';
-    }
+      <section><small>QUOTA GUARD</small>
+      <h2></h2><p></p>
+      <button autofocus></button><button></button><button></button></section>`;
     const [cancel, allow, block] = shadow.querySelectorAll('button');
+    const unsubscribe = quotaI18n.subscribe(() => {
+      dialog.lang = quotaI18n.lang;
+      const title = t('switchTo', t(name));
+      dialog.setAttribute('aria-label', title);
+      shadow.querySelector('h2').textContent = title;
+      shadow.querySelector('p').textContent = t(item.matches(effortRow) ? 'effortWarning' : 'warning');
+      cancel.textContent = t('stay');
+      allow.textContent = t('unlock');
+      block.textContent = t('silence');
+    });
     cancel.onclick = () => dialog.close();
     block.onclick = () => dialog.close('block');
     allow.onclick = () => dialog.close('allow');
     dialog.onclose = () => {
+      unsubscribe();
       dialog.remove();
       if (syncMode() || pending !== dialog) return;
       pending = null;
@@ -345,7 +369,7 @@
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!pending && decisions.get(key) !== 'block' && ['pointerup','click','keydown'].includes(event.type)) {
-        confirmSwitch(row, '進階效能');
+        confirmSwitch(row, 'advanced');
       }
       return;
     }
@@ -389,7 +413,7 @@
   const watchOptions = {
     subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: ['aria-label','aria-expanded','data-testid','aria-checked','aria-selected','hidden','data-state','disabled','aria-disabled',
-      'data-selected-reasoning-effort','aria-valuenow','aria-controls','data-composer-navigation-target',
+      'data-model-slug','data-model-id','data-selected-reasoning-effort','aria-valuenow','aria-controls','data-composer-navigation-target',
       'aria-current','aria-pressed','data-current-mode','data-composer-mode']
   };
   function onNavigation() {
@@ -411,7 +435,7 @@
     syncRoute();
     if (message === 'capture') {
       captureUntil = Date.now() + 20000;
-      diagnostic = '等待點選模型按鈕';
+      diagnostic = {};
       reply({ ready: true });
       return;
     }
@@ -425,7 +449,7 @@
       if (syncMode()) return reply({ mode: 'codex' });
       const button = trigger();
       reply({ mode: decisions.get(key) || 'ask', model: currentModel(button), hasPicker: !!button,
-        diagnostic, retrying: timer !== undefined && decisions.get(key) !== 'allow' });
+        diagnostic: report(), retrying: timer !== undefined && decisions.get(key) !== 'allow' });
     };
     if (message !== 'status') {
       setTimeout(respond, 450);

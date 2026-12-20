@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="en">
 <meta charset="utf-8">
 <title>ChatGPT Quota Guard</title>
 <style>
@@ -10,15 +10,26 @@
   button{border:0;border-radius:10px;background:#006b57;color:white;cursor:pointer;padding:10px;width:100%;font:inherit}
   #capture{margin-top:8px;background:#edf4f2;color:#006b57}
   pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+  label{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #dce7e4;padding-top:14px;margin-top:18px}
+  select{font:inherit;color:inherit;background:white;padding:5px;border:1px solid #9ab4ae;border-radius:6px}
+  small{display:block;margin-top:8px}
 </style>
 <header>QUOTA GUARD</header>
-<h1>此頁面尚未啟用</h1>
-<p>請開啟 chatgpt.com，安裝後請重新整理對話頁面。</p>
-<button hidden>重設此對話的選擇</button>
+<h1></h1>
+<p aria-live="polite"></p>
+<button id="reset" hidden></button>
 <section hidden>
-  <button id="capture">診斷模型選單</button>
-  <small>點上方診斷後，請在 20 秒內點一下網頁的模型按鈕。若找到「即時」會嘗試切換。再開啟此面板查看結果。</small>
+  <button id="capture"></button>
+  <small></small>
   <pre></pre>
 </section>
+<label><span></span><select id="language">
+  <option value="auto"></option>
+  <option value="en" lang="en">English</option>
+  <option value="zh_TW" lang="zh-TW">繁體中文</option>
+  <option value="zh_CN" lang="zh-CN">简体中文</option>
+</select></label>
+<div role="alert"></div>
+<script src="i18n.js"></script>
 <script src="popup.js"></script>
 </html>

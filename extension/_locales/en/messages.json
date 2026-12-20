@@ -1,0 +1,5 @@
+{
+  "description": {
+    "message": "Default to Instant in ChatGPT. Ask before switching models, or allow or block switches per chat."
+  }
+}

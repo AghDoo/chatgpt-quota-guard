@@ -61,14 +61,23 @@ From [GitHub Releases](https://github.com/AghDoo/chatgpt-quota-guard/releases), 
 
 1. Open `edge://extensions` in Microsoft Edge or `chrome://extensions` in Chrome and enable **Developer mode**.
 2. Choose **Load unpacked** and select the repository's `extension/` folder or the extracted ZIP folder containing `manifest.json`.
-3. Reload any open tabs at https://chatgpt.com/. The interface is in Traditional Chinese.
+3. Reload any open tabs at https://chatgpt.com/. The interface follows your browser language by default.
 4. Open the toolbar popup to check the detected model and reset the current conversation. If detection fails, select Instant manually.
+
+### Language · 語言 · 语言
+
+Choose **Language** in the toolbar popup to override the browser default. English, Traditional Chinese and Simplified Chinese are available. Chinese script tags take priority over region. Taiwan, Hong Kong and Macao use Traditional Chinese by default. Other Chinese locales use Simplified Chinese. Unsupported languages fall back to English.
+
+- 繁體中文：在工具列面板底部的「語言」選擇「繁體中文」或「跟隨瀏覽器」。
+- 简体中文：在工具栏面板底部的“语言”选择“简体中文”或“跟随浏览器”。
+
+Changes apply to the popup and confirmation dialogs across open ChatGPT tabs. Browser-managed extension metadata follows the browser locale. This setting does not change ChatGPT’s language. Model detection uses slider values, reasoning attributes and model identifiers before falling back to labels. Layouts without recognizable signals may require manual selection.
 
 ### Testing in Microsoft Edge
 
 Disable older copies before loading the extracted folder. Refresh the ChatGPT tab after each extension update. The toolbar popup shows the installed version and connection status. Closing the popup leaves the guard active. Open ChatGPT’s model menu and try raising the performance slider or selecting Thinking without sending a message. A confirmation should appear. After allowing a slider change, choose the desired level again. If the button only says ChatGPT, open its menu so the extension can check the selected row, or use the toolbar retry button.
 
-For the five-level performance picker, the guard reads the reasoning control and attempts to return the slider to zero with left-arrow events. If the picker is not detected, choose **診斷模型選單**, then click the ChatGPT model button within 20 seconds. Reopen the toolbar popup to see the local report. This may select Instant. No diagnostic data is uploaded.
+For the five-level performance picker, the guard reads the reasoning control and attempts to return the slider to zero with left-arrow events. If the picker is not detected, choose **Diagnose model picker**, then click the ChatGPT model button within 20 seconds. Reopen the toolbar popup to see the local report. This may select Instant. No diagnostic data is uploaded.
 
 ## Scope and limitations
 
@@ -77,7 +86,7 @@ For the five-level performance picker, the guard reads the reasoning control and
 - Decisions live in memory in one tab. Returning to a conversation via in-page navigation preserves its decision. Reloading clears all decisions. An unlock allows all models in that conversation.
 - For a new chat, the extension associates the draft decision with the next conversation URL within 30 seconds of a detected send. Following a link or using browser history cancels this transfer. Unusual navigation or failed sends can affect this heuristic.
 - The extension relies on the model switcher's DOM attributes and recognizable labels. It attempts to restore Instant when the selector shows a known alternative. Unknown controls, unavailable models, site updates and automatic routing may escape detection. It does not block message submission. Check the model before sending.
-- No backend, analytics, conversation text collection or persistent storage. The content script runs only on chatgpt.com.
+- The storage permission saves only your language preference locally. No backend, analytics or conversation text collection. The content script runs only on chatgpt.com.
 
 ## Development and verification
 
@@ -95,7 +104,7 @@ To check manually, start with Instant, select Thinking and cancel. Try again and
 
 ## Releases
 
-Use Bash, Node.js, zip and unzip. Run `npm run package` for a local build. The ZIP contains the four extension files, README and LICENSE at its root.
+Use Bash, Node.js, zip and unzip. Run `npm run package` for a local build. The ZIP includes the extension files, the three `_locales` folders, README and LICENSE.
 
 1. Set the version in `extension/manifest.json` and write English and Traditional Chinese notes in `releases/vX.Y.Z.md`.
 2. Commit and push the intended revision. With Playwright installed and GitHub CLI authenticated, run `npm run release:draft`. This runs the browser test and attaches a fresh ZIP to a draft targeting the current commit in `AghDoo/chatgpt-quota-guard`.

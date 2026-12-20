@@ -233,7 +233,13 @@ test('manual picker diagnostic excludes unrelated content and remembers a linked
       window.chrome ??= {}; window.chrome.runtime = {onMessage:{addListener(fn){window.send = msg => new Promise(resolve => fn(msg,{},resolve))}}};
     </script>`}));
   await page.goto('https://chatgpt.com/');
-  await page.addScriptTag({path:path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension','guard.js')});
+  await page.evaluate(() => {
+    window.chrome.i18n = { getUILanguage: () => 'en' };
+    window.chrome.storage = { local: { get: async () => ({}) }, onChanged: { addListener() {} } };
+  });
+  for (const file of ['i18n.js','guard.js']) {
+    await page.addScriptTag({path:path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension',file)});
+  }
   assert.equal((await page.evaluate(() => send('status'))).hasPicker, false);
   await page.evaluate(() => send('capture'));
   await page.locator('#unknown').click();
@@ -395,7 +401,13 @@ test('Codex cancels pending startup retries and ignores toolbar commands', async
       window.chrome.runtime = {onMessage:{addListener(fn){window.send = msg => new Promise(resolve => fn(msg,{},resolve))}}};
     </script>`}));
   await page.goto('https://chatgpt.com/');
-  await page.addScriptTag({path:path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension','guard.js')});
+  await page.evaluate(() => {
+    window.chrome.i18n = { getUILanguage: () => 'en' };
+    window.chrome.storage = { local: { get: async () => ({}) }, onChanged: { addListener() {} } };
+  });
+  for (const file of ['i18n.js','guard.js']) {
+    await page.addScriptTag({path:path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension',file)});
+  }
   await page.waitForFunction(() => window.opens === 1);
   await page.evaluate(() => history.pushState({}, '', '/codex/settings'));
   for (const cmd of ['status','reset','capture']) {

@@ -10,13 +10,14 @@ notes="releases/$tag.md"
 repo=AghDoo/chatgpt-quota-guard
 mode=${1:-package}
 
+files=(guard.js i18n.js manifest.json popup.html popup.js _locales/{en,zh_TW,zh_CN}/messages.json)
 case "$mode" in
   package) ;;
   draft)
     [[ -s $notes ]] || { echo "Missing $notes" >&2; exit 1; }
     commit=$(git rev-parse HEAD)
     git diff --quiet HEAD -- || { echo "Commit tracked changes first." >&2; exit 1; }
-    git ls-files --error-unmatch "$notes" LICENSE README.md extension/{guard.js,manifest.json,popup.html,popup.js} >/dev/null
+    git ls-files --error-unmatch "$notes" LICENSE README.md "${files[@]/#/extension/}" >/dev/null
     ;;
   *) echo "Usage: $0 [package|draft]" >&2; exit 2 ;;
 esac
@@ -24,7 +25,8 @@ esac
 # Build a new ZIP each time so stale entries cannot survive a rebuild.
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-zip -qjX "$tmp/$archive" LICENSE README.md extension/{guard.js,manifest.json,popup.html,popup.js}
+zip -qX "$tmp/$archive" LICENSE README.md
+(cd extension && zip -qX "$tmp/$archive" "${files[@]}")
 unzip -tq "$tmp/$archive"
 mv "$tmp/$archive" "$archive"
 echo "$archive"
