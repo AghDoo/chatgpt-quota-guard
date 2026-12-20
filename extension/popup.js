@@ -47,9 +47,29 @@ language.onchange = async () => {
 };
 reset.onclick = () => update('reset');
 $('#capture').onclick = () => update('capture');
+const notice = $('#notice');
+async function renderNotice() {
+  const {codexNoticeEnabled, codexNoticeSeen} = await chrome.storage.local.get(['codexNoticeEnabled','codexNoticeSeen']);
+  notice.disabled = !!codexNoticeSeen;
+  notice.checked = !codexNoticeSeen && codexNoticeEnabled !== false;
+  $('#noticeText').textContent = t(codexNoticeSeen ? 'noticeSeen' : 'noticeSetting');
+}
+notice.onchange = async () => {
+  try {
+    await chrome.storage.local.set({codexNoticeEnabled: notice.checked});
+  } catch {
+    $('[role="alert"]').textContent = t('preferenceError');
+    renderNotice();
+  }
+};
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (changes.codexNoticeSeen || changes.codexNoticeEnabled)) renderNotice();
+});
+
 quotaI18n.subscribe(() => {
   document.documentElement.lang = quotaI18n.lang;
   language.value = quotaI18n.preference;
+  renderNotice();
   $('label span').textContent = t('language');
   $('option[value="auto"]').textContent = t('auto');
   $('#capture').textContent = t('diagnose');

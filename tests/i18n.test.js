@@ -63,3 +63,56 @@ test('language override persists and updates an open dialog on a different-langu
   const auto = await popup.evaluate(() => quotaI18n.lang);
   await page.locator('dialog[lang="'+auto+'"]').waitFor();
 });
+
+test('Codex notice is optional, noninteractive and shared across tabs and reloads', async t => {
+  const dir = realpathSync(path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension'));
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: ['--disable-extensions-except='+dir, '--load-extension='+dir]
+  });
+  t.after(() => context.close());
+  context.setDefaultTimeout(4500);
+  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const popup = await context.newPage();
+  await popup.goto(new URL('/popup.html',worker.url()).href);
+  await popup.locator('#language').selectOption('zh_TW');
+  const setting = popup.locator('#notice');
+  await setting.uncheck();
+  await popup.waitForFunction(async () => (await chrome.storage.local.get('codexNoticeEnabled')).codexNoticeEnabled === false);
+  await context.route('https://chatgpt.com/**', route => route.fulfill({contentType:'text/html; charset=utf-8',body:`
+    <button id="mode" aria-label="切換模式，目前模式：ChatGPT">ChatGPT</button>
+    <input autofocus>
+    <button data-reasoning-slider="true" id="slider" onclick="this.textContent='ok'">Low</button>`}));
+  const page = await context.newPage();
+  const tip = '[data-quota-guard="codex-notice"]';
+  await page.goto('https://chatgpt.com/codex');
+  await page.waitForTimeout(600);
+  assert.equal(await page.locator(tip).count(),0);
+  await setting.check();
+  await popup.waitForFunction(async () => (await chrome.storage.local.get('codexNoticeEnabled')).codexNoticeEnabled);
+  await page.goto('https://chatgpt.com/');
+  await page.locator('input').focus();
+  await page.evaluate(() => mode.setAttribute('aria-label','切換模式，目前模式：Codex'));
+  await page.locator(tip).waitFor();
+  assert.match(await page.locator(tip).innerText(), /已進入 Codex/);
+  assert.equal(await page.locator(tip).evaluate(el => getComputedStyle(el).pointerEvents),'none');
+  assert.equal(await page.evaluate(() => document.activeElement.tagName),'INPUT');
+  await page.locator('#slider').click();
+  assert.equal(await page.locator('#slider').innerText(),'ok');
+  await page.evaluate(() => mode.setAttribute('aria-label','切換模式，目前模式：ChatGPT'));
+  await page.waitForTimeout(100);
+  await page.locator('#slider').click();
+  assert.equal(await page.locator('dialog').count(),0);
+  await page.evaluate(() => mode.setAttribute('aria-label','切換模式，目前模式：Codex'));
+  await page.locator(tip).waitFor({state:'detached',timeout:6500});
+  await page.evaluate(() => mode.setAttribute('aria-label','切換模式，目前模式：ChatGPT'));
+  await page.waitForTimeout(450);
+  await page.evaluate(() => mode.setAttribute('aria-label','切換模式，目前模式：Codex'));
+  const other = await context.newPage();
+  await other.goto('https://chatgpt.com/codex/tasks/123');
+  await other.reload();
+  await other.waitForTimeout(650);
+  assert.equal(await page.locator(tip).count(),0);
+  assert.equal(await other.locator(tip).count(),0);
+  assert.equal(await setting.isDisabled(),true);
+});

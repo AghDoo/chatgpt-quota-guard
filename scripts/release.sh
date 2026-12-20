@@ -10,7 +10,7 @@ notes="releases/$tag.md"
 repo=AghDoo/chatgpt-quota-guard
 mode=${1:-package}
 
-files=(guard.js i18n.js manifest.json popup.html popup.js _locales/{en,zh_TW,zh_CN}/messages.json)
+files=(guard.js i18n.js notice.js manifest.json popup.html popup.js _locales/{en,zh_TW,zh_CN}/messages.json)
 case "$mode" in
   package) ;;
   draft)

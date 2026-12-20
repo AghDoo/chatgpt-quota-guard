@@ -28,11 +28,57 @@
   }
   let paused = false;
   let generation = 0;
-  function syncMode() {
+  let notice;
+  let noticeTimer;
+  let resumeTimer;
+  function clearNotice() {
+    clearTimeout(noticeTimer);
+    document.removeEventListener('visibilitychange', showNotice);
+    document.removeEventListener('DOMContentLoaded', showNotice);
+    notice?.remove();
+    notice = null;
+  }
+  async function showNotice() {
+    if (!paused) return;
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', showNotice, {once:true});
+      return;
+    }
+    if (!document.body) {
+      document.addEventListener('DOMContentLoaded', showNotice, {once:true});
+      return;
+    }
+    const session = generation;
+    try {
+      if (!inCodex() || !await chrome.runtime.sendMessage('claimCodexNotice')) return;
+    } catch {
+      // A missing worker must never interfere with Codex.
+      return;
+    }
+    if (!paused || session !== generation || !inCodex()) return;
+    notice = document.createElement('div');
+    notice.setAttribute('role', 'status');
+    notice.dataset.quotaGuard = 'codex-notice';
+    notice.lang = quotaI18n.lang;
+    notice.style.cssText = 'position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;user-select:none;box-sizing:border-box;width:min(380px,90vw);padding:14px 18px;border-radius:14px;background:#153e36;color:white;box-shadow:0 6px 24px #0002;font:14px/1.5 system-ui';
+    notice.textContent = t('notice');
+    document.body.append(notice);
+    noticeTimer = setTimeout(clearNotice, 5000);
+  }
+  function syncMode(confirmExit = false) {
     const next = inCodex();
+    // The workspace may briefly remove its mode controls during a re-render.
+    if (paused && !next && !confirmExit) {
+      resumeTimer ??= setTimeout(() => syncMode(true), 300);
+      return true;
+    }
+    clearTimeout(resumeTimer);
+    resumeTimer = undefined;
     if (paused === next) return paused;
     paused = next;
     generation++;
+    clearNotice();
+    listen(!paused);
     stopRetries();
     inspected = learnedButton = null;
     draftSent = captureUntil = 0;
@@ -43,7 +89,8 @@
       pending.remove();
       pending = null;
     }
-    if (!paused) schedule();
+    if (paused) noticeTimer = setTimeout(showNotice, 250);
+    else schedule();
     return paused;
   }
   const effortButton = 'button[data-composer-navigation-target="reasoning"],button[data-selected-reasoning-effort],button[data-testid="composer-reasoning-button"],button[aria-label="選取 ChatGPT 模型"],button[aria-label="选择 ChatGPT 模型"],button[aria-label="Select ChatGPT model" i]';
@@ -419,8 +466,11 @@
       confirmSwitch(item, name);
     }
   }
-  for (const type of ['pointerdown','mousedown','pointerup','click','keydown']) {
-    window.addEventListener(type, intercept, true);
+  function listen(enabled) {
+    for (const type of ['pointerdown','mousedown','pointerup','click','keydown']) {
+      if (enabled) window.addEventListener(type, intercept, true);
+      else window.removeEventListener(type, intercept, true);
+    }
   }
 
   let scheduled = false;
@@ -429,7 +479,8 @@
     scheduled = true;
     requestAnimationFrame(() => {
       scheduled = false;
-      restore();
+      if (paused) syncMode();
+      else restore();
     });
   }
   const observer = new MutationObserver(schedule);
@@ -480,5 +531,6 @@
     }
     respond();
   });
+  listen(true);
   onNavigation();
 })();

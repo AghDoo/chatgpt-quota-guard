@@ -3,6 +3,7 @@
   "name": "ChatGPT Quota Guard",
   "description": "__MSG_description__",
   "version": "0.2.0",
+  "background": { "service_worker": "notice.js" },
   "action": {
     "default_popup": "popup.html"
   },
