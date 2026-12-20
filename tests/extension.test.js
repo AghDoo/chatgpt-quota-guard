@@ -416,3 +416,61 @@ test('Codex cancels pending startup retries and ignores toolbar commands', async
   await page.waitForTimeout(700);
   assert.equal(await page.evaluate(() => window.opens),1);
 });
+
+test('Codex low at zero never cycles the picker during mode changes', async t => {
+  const dir = path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension');
+  const context = await chromium.launchPersistentContext('', {
+    channel:'chromium', headless:true,
+    args:['--disable-extensions-except='+dir, '--load-extension='+dir]
+  });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.route('**/*', route => route.fulfill({contentType:'text/html; charset=utf-8',body:`
+    <button id="mode" aria-label="切換模式，目前模式：ChatGPT">ChatGPT</button>
+    <button id="picker" type="button" aria-haspopup="menu" aria-expanded="false"
+      data-composer-navigation-target="reasoning" data-selected-reasoning-effort="low">GPT-6.3 Astra 輕度</button>
+    <div role="menu" id="levels" hidden>
+      <div id="power" role="menuitem" data-reasoning-slider="true" tabindex="0">
+        <span role="slider" aria-hidden="true" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0">●</span>
+      </div>
+    </div>
+    <script>
+      window.opens = 0;
+      picker.onclick = () => {
+        levels.hidden = !levels.hidden;
+        if (!levels.hidden) window.opens++;
+        picker.setAttribute('aria-expanded', !levels.hidden);
+      };
+      power.onkeydown = e => { if (e.key === 'Escape') picker.click(); };
+    </script>`}));
+  await page.goto('https://chatgpt.com/');
+  await page.waitForTimeout(350);
+  assert.equal(await page.evaluate(() => window.opens), 0);
+  await page.evaluate(() => {
+    mode.setAttribute('aria-label','モードを切り替え：Codex');
+    mode.textContent = 'Codex';
+    picker.insertAdjacentHTML('beforebegin','<button data-composer-navigation-target="permissions">要求核准</button>');
+  });
+  await page.locator('#picker').click();
+  await page.locator('#power').press('ArrowRight');
+  assert.equal(await page.locator('dialog').count(),0);
+  await page.locator('#picker').click();
+  await page.waitForTimeout(600);
+  assert.equal(await page.evaluate(() => window.opens), 1);
+  // Even with no Codex markers, a conflicting zero must not trigger a loop.
+  await page.evaluate(() => {
+    mode.remove();
+    document.querySelector('[data-composer-navigation-target="permissions"]').remove();
+    picker.textContent = 'Low';
+  });
+  await page.waitForTimeout(850);
+  assert.equal(await page.evaluate(() => window.opens), 2);
+  await page.evaluate(() => {
+    picker.dataset.selectedReasoningEffort = 'none';
+    picker.setAttribute('aria-label', '選取 ChatGPT 模型');
+    picker.textContent = '即時';
+  });
+  await page.locator('#picker').click();
+  await page.locator('#power').press('ArrowRight');
+  await page.locator('dialog').waitFor({timeout:2000});
+});

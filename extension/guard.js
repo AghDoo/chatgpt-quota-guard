@@ -5,6 +5,13 @@
   const codexPath = () => /^\/(?:[a-z]{2}(?:-[a-z]+)?\/)?codex(?:\/|$)/i.test(location.pathname);
   function inCodex() {
     if (codexPath()) return true;
+    // During a same-URL transition the composer can change before the mode
+    // switcher. Codex shares ChatGPT's slider but zero means Low, not Instant.
+    const permissions = document.querySelectorAll('button[data-composer-navigation-target="permissions"]');
+    if ([...permissions].some(visible)) return true;
+    const reasoning = document.querySelectorAll('button[data-composer-navigation-target="reasoning"][data-selected-reasoning-effort]');
+    if ([...reasoning].some(el => visible(el) && !el.hasAttribute('aria-label') &&
+        /^GPT-\d/i.test(el.innerText.trim()))) return true;
     const params = new URLSearchParams(location.search);
     if (/^codex$/i.test(params.get('mode')) || /(?:^|-)codex(?:-|$)/i.test(params.get('model'))) return true;
     const markers = document.querySelectorAll(
@@ -14,6 +21,7 @@
       if (el.closest('article,[contenteditable="true"]') || !visible(el)) return false;
       if (el.dataset.currentMode || el.dataset.composerMode) return true;
       const label = el.getAttribute('aria-label') || el.innerText;
+      if (el.matches('button[aria-haspopup="menu"]') && el.innerText.trim().toLowerCase() === 'codex') return true;
       return /(?:目前模式|当前模式|current mode|selected mode)\s*[:：,，]?\s*codex\b/i.test(label) ||
         (el.matches('[aria-selected="true"],[aria-pressed="true"],[aria-current="page"]') && /^codex$/i.test(label.trim()));
     });
@@ -193,6 +201,7 @@
   let timer;
   let inspected;
   let openedForRestore;
+  let unconfirmedZero;
   let lastStep;
   const retryDelays = [500, 1000, 2000, 4000, 8000];
   let retries = 0;
@@ -203,6 +212,7 @@
     retries = 0;
     attempted = restoring = false;
     lastStep = openedForRestore = null;
+    unconfirmedZero = null;
   }
 
   // Hydration may attach handlers without changing any observed attribute.
@@ -253,6 +263,10 @@
     if (pending || collecting) return;
     const current = currentModel(button);
     const slider = sliderFor(button);
+    // Do not reopen a picker whose lowest level still reports an active effort.
+    if (unconfirmedZero && button && !slider &&
+        button.dataset.selectedReasoningEffort === unconfirmedZero) return;
+    if (button && !slider) unconfirmedZero = null;
     if (slider && current !== 'Instant') {
       const value = Number(slider.getAttribute('aria-valuenow'));
       if (!Number.isInteger(value) || value < 1 || value > 10 || value === lastStep) return;
@@ -267,12 +281,21 @@
     if (!slider || current === 'Instant') lastStep = null;
     if (slider && current === 'Instant' && openedForRestore === button) {
       openedForRestore = null;
+      const effort = button.dataset.selectedReasoningEffort;
       slider.closest(effortRow).dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', code:'Escape', bubbles:true, cancelable:true}));
+      if (effort && effort !== 'none') {
+        stopRetries();
+        unconfirmedZero = effort;
+        return;
+      }
     }
     const inspectHome = key === '/' && button && inspected !== button &&
       (button === learnedButton || button.matches(triggerSelector) || /模型|model/i.test(button.getAttribute('aria-label') || '') ||
         (button.closest('header') && /^ChatGPT/.test(button.innerText)));
-    if (current === 'Instant') return stopRetries();
+    if (current === 'Instant') {
+      if (!slider || !unconfirmedZero) stopRetries();
+      return;
+    }
     if (!current && !force && !restoring && !inspectHome) return;
     if (attempted && !restoring) return;
     const instant = !button?.dataset.selectedReasoningEffort && Array.from(document.querySelectorAll(options))
