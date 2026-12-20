@@ -1,4 +1,42 @@
 (() => {
+  // ChatGPT can switch modes without a document load or even a URL change.
+  // Only inspect active mode controls, never sidebar links or conversation text.
+  const codexPath = () => /^\/(?:[a-z]{2}(?:-[a-z]+)?\/)?codex(?:\/|$)/i.test(location.pathname);
+  function inCodex() {
+    if (codexPath()) return true;
+    const params = new URLSearchParams(location.search);
+    if (/^codex$/i.test(params.get('mode')) || /(?:^|-)codex(?:-|$)/i.test(params.get('model'))) return true;
+    const markers = document.querySelectorAll(
+      'button[aria-label*="codex" i], [role="tab"][aria-selected="true"], [data-current-mode="codex" i], [data-composer-mode="codex" i]'
+    );
+    return [...markers].some(el => {
+      if (el.closest('article,[contenteditable="true"]') || !visible(el)) return false;
+      if (el.dataset.currentMode || el.dataset.composerMode) return true;
+      const label = el.getAttribute('aria-label') || el.innerText;
+      return /(?:目前模式|当前模式|current mode|selected mode)\s*[:：,，]?\s*codex\b/i.test(label) ||
+        (el.matches('[aria-selected="true"],[aria-pressed="true"],[aria-current="page"]') && /^codex$/i.test(label.trim()));
+    });
+  }
+  let paused = false;
+  let generation = 0;
+  function syncMode() {
+    const next = inCodex();
+    if (paused === next) return paused;
+    paused = next;
+    generation++;
+    stopRetries();
+    inspected = learnedButton = null;
+    draftSent = captureUntil = 0;
+    collecting = false;
+    diagnostic = '';
+    if (pending) {
+      pending.close();
+      pending.remove();
+      pending = null;
+    }
+    if (!paused) schedule();
+    return paused;
+  }
   const effortButton = 'button[data-composer-navigation-target="reasoning"],button[data-selected-reasoning-effort],button[aria-label="選取 ChatGPT 模型"]';
   const effortRow = '[data-reasoning-slider="true"]';
   function sliderFor(button) {
@@ -32,8 +70,10 @@
     if (button.closest('article,[contenteditable="true"],textarea,input')) return;
     diagnostic = '按鈕 ' + describe(button);
     const pageKey = key;
+    const session = generation;
     collecting = true;
     setTimeout(() => {
+      if (syncMode() || generation !== session) return;
       collecting = false;
       if (pageKey !== route()) return;
       const rows = [...document.querySelectorAll(options)].filter(el => visible(el) && !el.closest('article,[contenteditable="true"]'));
@@ -174,9 +214,11 @@
 
   function openMenu(button) {
     if (!visible(button) || button.getAttribute('aria-expanded') === 'true') return;
+    const session = generation;
     button.click();
     // Some menu triggers only handle pointerdown or keyboard activation.
     requestAnimationFrame(() => {
+      if (syncMode() || generation !== session) return;
       if (button.getAttribute('aria-expanded') === 'false' && button === trigger()) {
         button.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}));
       }
@@ -184,6 +226,7 @@
   }
 
   function restore(force = false) {
+    if (syncMode()) return;
     syncRoute();
     const button = trigger();
     if (decisions.get(key) === 'allow') return stopRetries();
@@ -264,7 +307,7 @@
     allow.onclick = () => dialog.close('allow');
     dialog.onclose = () => {
       dialog.remove();
-      if (pending !== dialog) return;
+      if (syncMode() || pending !== dialog) return;
       pending = null;
       if (route() !== conversation || key !== conversation) return;
       const choice = dialog.returnValue;
@@ -275,7 +318,9 @@
       // Moving focus to the dialog can unmount the original menu.
       openMenu(trigger());
       const deadline = performance.now() + 1000;
+      const session = generation;
       function retry() {
+        if (syncMode() || generation !== session) return;
         if (route() !== conversation || decisions.get(conversation) !== 'allow') return;
         const replacement = Array.from(document.querySelectorAll(itemSelector))
           .find(el => el.dataset.testid === item.dataset.testid && option(el) === name && visible(el));
@@ -289,6 +334,8 @@
   }
 
   function intercept(event) {
+    if (event.type === 'keydown' && !['Enter',' ','ArrowRight','ArrowUp','End','PageUp'].includes(event.key)) return;
+    if (paused || syncMode()) return;
     syncRoute();
     const target = event.target;
     if (!(target instanceof Element)) return;
@@ -338,17 +385,29 @@
       restore();
     });
   }
-  new MutationObserver(schedule).observe(document, {
+  const observer = new MutationObserver(schedule);
+  const watchOptions = {
     subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: ['aria-label','aria-expanded','data-testid','aria-checked','aria-selected','hidden','data-state','disabled','aria-disabled',
-      'data-selected-reasoning-effort','aria-valuenow','aria-controls','data-composer-navigation-target']
-  });
+      'data-selected-reasoning-effort','aria-valuenow','aria-controls','data-composer-navigation-target',
+      'aria-current','aria-pressed','data-current-mode','data-composer-mode']
+  };
+  function onNavigation() {
+    // On dedicated Codex routes only navigation and toolbar messages are needed.
+    if (codexPath() && window.navigation) observer.disconnect();
+    else observer.observe(document, watchOptions);
+    if (!syncMode()) { syncRoute(); schedule(); }
+  }
   window.addEventListener('popstate', () => {
     draftSent = 0;
-    schedule();
+    onNavigation();
   });
-  window.navigation?.addEventListener('navigatesuccess', () => { syncRoute(); schedule(); });
+  window.navigation?.addEventListener('navigatesuccess', onNavigation);
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (syncMode()) {
+      reply({ mode: 'codex' });
+      return;
+    }
     syncRoute();
     if (message === 'capture') {
       captureUntil = Date.now() + 20000;
@@ -363,6 +422,7 @@
       restore(true);
     }
     const respond = () => {
+      if (syncMode()) return reply({ mode: 'codex' });
       const button = trigger();
       reply({ mode: decisions.get(key) || 'ask', model: currentModel(button), hasPicker: !!button,
         diagnostic, retrying: timer !== undefined && decisions.get(key) !== 'allow' });
@@ -373,5 +433,5 @@
     }
     respond();
   });
-  schedule();
+  onNavigation();
 })();

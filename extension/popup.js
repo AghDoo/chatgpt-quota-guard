@@ -11,6 +11,13 @@ async function update(message) {
     const [tab] = await chrome.tabs.query({active: true, currentWindow: true});
     const { mode, model, hasPicker, diagnostic, ready, retrying } = await chrome.tabs.sendMessage(tab.id, message);
     if (id !== request) return;
+    if (mode === 'codex') {
+      document.querySelector('h1').textContent = 'Codex 模式';
+      document.querySelector('p').textContent = '已暫停防護。回到一般 ChatGPT 對話後會自動恢復。';
+      reset.hidden = true;
+      document.querySelector('section').hidden = true;
+      return;
+    }
     if (ready) return window.close();
     document.querySelector('section').hidden = false;
     document.querySelector('pre').textContent = diagnostic || '';

@@ -325,3 +325,82 @@ async function testSlider(t, slowStart) {
   await page.evaluate(() => history.pushState({}, '', '/c/new'));
   await picker.filter({hasText:'即時'}).waitFor();
 }
+
+test('Codex pages bypass guard, cancel prompts and resume on chat navigation', async t => {
+  const dir = path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension');
+  const context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: ['--disable-extensions-except='+dir, '--load-extension='+dir]
+  });
+  t.after(() => context.close());
+  const html = fixture + `
+    <button id="mode" aria-label="切換模式，目前模式：ChatGPT">ChatGPT</button>
+    <nav><button aria-label="Codex">Codex</button></nav>
+    <article>Codex</article>
+    <div tabindex="0" data-reasoning-slider="true" id="effort">0</div>
+    <script>
+      effort.onpointerdown = () => effort.innerText = '1';
+      effort.onkeydown = e => { if (e.key === 'ArrowRight') effort.innerText = '2'; };
+    </script>`;
+  await context.route('**/*', route => route.fulfill({contentType:'text/html; charset=utf-8',body:html}));
+  const page = await context.newPage();
+  page.setDefaultTimeout(3000);
+  const nav = url => page.evaluate(url => history.pushState({}, '', url), url);
+  const picker = page.getByTestId('model-switcher-dropdown-button');
+  const instant = picker.filter({hasText:'Instant'});
+  const dialog = page.locator('dialog');
+  const effort = page.locator('#effort');
+  await page.goto('https://chatgpt.com/codex/tasks/123');
+  await effort.click();
+  assert.equal(await effort.innerText(),'1');
+  await effort.press('ArrowRight');
+  assert.equal(await effort.innerText(),'2');
+  assert.equal(await picker.innerText(),'Thinking');
+  await nav('/');
+  await instant.waitFor();
+  await picker.click();
+  await page.getByRole('menuitem',{name:'Thinking'}).click();
+  await dialog.waitFor();
+  await nav('/codex');
+  await dialog.waitFor({state:'detached'});
+  await page.getByRole('menuitem',{name:'Pro'}).click();
+  assert.equal(await picker.innerText(),'Pro');
+  await nav('/?mode=codex');
+  await effort.click();
+  assert.equal(await dialog.count(),0);
+  await nav('/c/normal');
+  await instant.waitFor();
+  await page.evaluate(() => {
+    mode.setAttribute('aria-label','切換模式，目前模式：Codex');
+    trigger.textContent = 'Thinking';
+  });
+  await effort.press('ArrowRight');
+  assert.equal(await dialog.count(),0);
+  assert.equal(await picker.innerText(),'Thinking');
+  await page.evaluate(() => mode.setAttribute('aria-label','切換模式，目前模式：ChatGPT'));
+  await instant.waitFor();
+  await effort.press('ArrowRight');
+  await dialog.waitFor();
+});
+
+test('Codex cancels pending startup retries and ignores toolbar commands', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/*', route => route.fulfill({contentType:'text/html',body:fixture + `
+    <script>
+      window.opens = 0;
+      trigger.onclick = () => window.opens++;
+      window.chrome ??= {};
+      window.chrome.runtime = {onMessage:{addListener(fn){window.send = msg => new Promise(resolve => fn(msg,{},resolve))}}};
+    </script>`}));
+  await page.goto('https://chatgpt.com/');
+  await page.addScriptTag({path:path.resolve(process.env.QUOTA_GUARD_EXTENSION_DIR || 'extension','guard.js')});
+  await page.waitForFunction(() => window.opens === 1);
+  await page.evaluate(() => history.pushState({}, '', '/codex/settings'));
+  for (const cmd of ['status','reset','capture']) {
+    assert.deepEqual(await page.evaluate(cmd => send(cmd), cmd), {mode:'codex'});
+  }
+  await page.waitForTimeout(700);
+  assert.equal(await page.evaluate(() => window.opens),1);
+});

@@ -72,6 +72,8 @@ For the five-level performance picker, the guard reads the reasoning control and
 
 ## Scope and limitations
 
+- Quota Guard pauses on `/codex` and its subpages, and when the page identifies Codex as the active mode. It cancels pending retries and confirmation dialogs, leaves the performance slider alone and resumes on return to ChatGPT. A Codex link in the sidebar or a mention in a chat does not activate this exclusion.
+
 - Decisions live in memory in one tab. Returning to a conversation via in-page navigation preserves its decision. Reloading clears all decisions. An unlock allows all models in that conversation.
 - For a new chat, the extension associates the draft decision with the next conversation URL within 30 seconds of a detected send. Following a link or using browser history cancels this transfer. Unusual navigation or failed sends can affect this heuristic.
 - The extension relies on the model switcher's DOM attributes and recognizable labels. It attempts to restore Instant when the selector shows a known alternative. Unknown controls, unavailable models, site updates and automatic routing may escape detection. It does not block message submission. Check the model before sending.
